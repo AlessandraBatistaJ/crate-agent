@@ -105,7 +105,14 @@ if (opcao == "5")
         return;
     }
 
+    Console.Write("Segundo CSV de BPM (Enter para pular): ");
+    var csvSet2 = Console.ReadLine()?.Trim('"', ' ');
+
+    // o primeiro CSV tem prioridade: o que ele já definiu não é substituído pelo segundo
     BpmCsvImporter.Apply(tracks, csvSet);
+
+    if (!string.IsNullOrWhiteSpace(csvSet2) && File.Exists(csvSet2))
+        BpmCsvImporter.Apply(tracks, csvSet2);
 
     var gruposSet = DuplicateDetector.Find(tracks);
     DuplicateDetector.ShareMetadata(gruposSet);
@@ -122,7 +129,7 @@ if (opcao == "5")
     var okInicio = int.TryParse(Console.ReadLine(), out var bpmInicio);
     Console.Write("BPM final: ");
     var okFim = int.TryParse(Console.ReadLine(), out var bpmFim);
-    Console.Write("Número máximo de faixas: ");
+    Console.Write("Número de faixas: ");
     var okQtd = int.TryParse(Console.ReadLine(), out var maxFaixas);
 
     if (!okInicio || !okFim || !okQtd || bpmFim < bpmInicio)
@@ -158,8 +165,16 @@ if (opcao == "5")
         Console.WriteLine($"{i + 1,2}. {item.Bpm} BPM | {item.Key ?? "?"} | {Path.GetFileName(item.FilePath)}{detalhe}");
     }
 
+    var primeiro = sequencia[0].Bpm!.Value;
+    var ultimo = sequencia[^1].Bpm!.Value;
+
+    Console.WriteLine($"\nBPM do set: {primeiro} → {ultimo} (pedido: {bpmInicio} → {bpmFim})");
+
+    if (Math.Abs(ultimo - bpmFim) > 2)
+        Console.WriteLine($"O set não chegou ao BPM final pedido: a faixa mais próxima ficou em {ultimo} BPM.");
+
     if (sequencia.Count < maxFaixas)
-        Console.WriteLine($"\nO set parou aqui: não há mais faixas dentro do salto de {pedido.MaxBpmJump} BPM.");
+        Console.WriteLine($"O set tem {sequencia.Count} faixa(s), e não {maxFaixas}: não há uma sequência de {maxFaixas} faixas com saltos de até {pedido.MaxBpmJump} BPM.");
 
     return;
 }
