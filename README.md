@@ -5,11 +5,11 @@
 Organizador de bibliotecas de música, feito em C# / .NET 8.
 O projeto nasceu de um problema real: uma pasta de downloads do Bandcamp e de outras fontes, cheia de arquivos sem tags, com nomes sujos e códigos de selo misturados com o título.
 
-> 🚧 **Em construção.** Organização, revisão, duplicatas, curador de sets e um detector de BPM estão prontos e testados. O detector **assume que as faixas ficam entre 110 e 160 BPM** e ainda erra em alguns casos (veja abaixo). Um experimento com IA local (Ollama) existe, mas só **sugere**. O tom (Camelot) ainda vem de um CSV.
+> 🚧 **Em construção.** Organização, revisão, duplicatas, detector de BPM e curador de sets estão prontos e testados. O detector **assume que as faixas ficam entre 110 e 160 BPM** e ainda erra em alguns casos, e o curador monta um arco de BPM que **ainda não foi avaliado de ouvido** (veja abaixo). Um experimento com IA local (Ollama) existe, mas só **sugere**. O tom (Camelot) ainda vem de um CSV.
 
 ## Download (Windows)
 
-A primeira versão executável está em **[Releases](https://github.com/AlessandraBatistaJ/crate-agent/releases)**: baixe o `.zip`, extraia e abra o `Iniciar_CrateAgent.bat`. O executável já inclui o .NET, mas foi **testado até agora só em um computador que já tinha o .NET instalado**.
+A primeira versão executável está em **[Releases](https://github.com/AlessandraBatistaJ/crate-agent/releases)**: baixe o `.zip`, extraia e abra o `Iniciar_CrateAgent.bat`. O executável já inclui o .NET, mas foi **testado até agora só em um computador que já tinha o .NET instalado**. Essa versão (v0.1.0) é anterior à janela de BPM de 110–160 e ao curador em arco.
 
 > ⚠️ O executável **não é assinado digitalmente**, então o Windows pode mostrar um aviso na primeira execução ("Mais informações" → "Executar assim mesmo"). Teste sempre em uma **cópia** da sua pasta de músicas.
 
@@ -26,10 +26,10 @@ A primeira versão executável está em **[Releases](https://github.com/Alessand
 - ✅ **Dry-run**: mostra para onde cada arquivo iria, sem mover nada
 - ✅ **Mover de verdade** com log em JSON e **desfazer** pelo log
 - ✅ **Importação de BPM e tom** (notação Camelot) por CSV, com validação
-- ✅ **Curador de sets** por BPM crescente e compatibilidade na roda Camelot
 - ✅ **Detector de BPM por código** (janela de 110 a 160 BPM), que salva o resultado em CSV (a origem do número fica na coluna `obs`) e mostra os melhores candidatos de cada faixa para diagnóstico
+- ✅ **Curador de sets em arco**: sobe de um BPM inicial até o final pedido, com saltos limitados
 - ✅ **Avaliador de gabarito**: compara o resultado do programa com nomes escritos à mão
-- ✅ **CI** no GitHub Actions e **144 testes automatizados** com xUnit
+- ✅ **CI** no GitHub Actions e **150 testes automatizados** com xUnit
 
 ## Como funciona
 
@@ -38,7 +38,7 @@ Pasta de músicas ─► Scanner ─► Limpeza ─► Revisão ─► Duplicata
                                                                                            │
                                                                            Desfazer ◄──────┘
 
-MP3 ─► Decodificador ─► Detector de BPM ─► CSV (bpm; origem) ─► Curador de sets
+MP3 ─► Decodificador ─► Detector de BPM ─► CSV (bpm; origem) ─► Curador de sets (arco de BPM)
 ```
 
 Faixas com dados confiáveis vão para `Artista Nome/Artista_Nome - Título_Nome.mp3`.
@@ -60,6 +60,8 @@ Exemplo real (46 faixas de uma pasta de teste). Depois da revisão manual de 7 f
 6 = Detectar BPM (medir) | 7 = Detectar BPM (salvar em CSV) | 8 = Diagnosticar BPM
 ```
 
+A opção 5 aceita dois CSVs de BPM: o primeiro tem prioridade, e o segundo só preenche o que faltou.
+
 ## Decisões de projeto
 
 - **O código só move o que tem certeza.** O resto vai para revisão, e quem decide é uma pessoa.
@@ -70,7 +72,7 @@ Exemplo real (46 faixas de uma pasta de teste). Depois da revisão manual de 7 f
 - **Prefixo descartado pede conferência.** Quando o programa remove o que vinha antes de "Premiere" (supondo que seja o canal), a faixa vai para revisão.
 - **Dado ruim não vira dado falso.** O importador de BPM só aceita tons de `1A` a `12B`; qualquer outra coisa vira "sem informação".
 - **Valor manual vale mais que valor detectado.** O CSV guarda a origem de cada BPM (`detectado`, `rekordbox`), e valores corrigidos à mão nunca são sobrescritos.
-- **Medir antes de decidir.** Os critérios de aprovação dos experimentos foram definidos antes de rodá-los, e um experimento que falhou foi revertido (veja abaixo).
+- **Medir antes de decidir.** Os critérios de aprovação e as previsões dos experimentos foram escritos antes de rodá-los, e um experimento que falhou foi revertido (veja abaixo).
 
 ## Medindo em vez de achar
 
@@ -92,18 +94,6 @@ Testei o `llama3.2` (rodando local, via Ollama) para sugerir artista e título:
 
 Por isso a IA **só sugere**, e uma camada de regras (`SuggestionGuard`) rejeita sugestões com palavras que não estão no nome do arquivo, artista igual ao título ou título com separador. Nesses 4 casos, o guarda barrou as 2 sugestões erradas.
 Conclusão atual: para extrair artista e título do nome do arquivo, regras funcionam melhor que um modelo pequeno. A IA fica reservada para tarefas em que regra não alcança, como interpretar pedidos de set em linguagem natural.
-
-## Curador de sets (versão inicial, sem IA)
-
-Dado um BPM inicial, um BPM final e um número máximo de faixas, o curador:
-
-1. considera só faixas com BPM dentro da faixa pedida, ordenadas do menor para o maior;
-2. aceita a próxima faixa só se o BPM não cair e o salto for de no máximo 4 BPM;
-3. entre as candidatas, prefere **tom compatível** na roda Camelot (mesmo tom, ±1 na mesma letra, ou a outra letra no mesmo número);
-4. para quando não houver faixa dentro do salto, em vez de forçar uma transição ruim.
-
-**Limitação:** ele só ordena do mais baixo para o mais alto, e não tem um destino. Pedindo 120 a 150 BPM com 15 faixas, o set foi de 132 a 142.
-Testado com faixas de BPM medido (à mão e por código). **Isso mostra que o código segue as regras, não que o set soa bem**; essa avaliação é feita ouvindo.
 
 ## Detecção de BPM
 
@@ -158,6 +148,35 @@ Nas 51 faixas conferidas, os acertos passaram de **45 para 49**, sem nenhuma reg
 - **Duas continuam erradas:** a `SAN` (vizinho próximo a 3,6 BPM) e a `The Self` (os 5 melhores candidatos ficaram entre 95% e 100%, sem pulso claro).
 - Todas as faixas são de música eletrônica com bumbo marcado, e as referências são outras ferramentas de detecção. Faixas lentas e outros gêneros não foram testados.
 
+## Curador de sets (arco de BPM, sem IA)
+
+Dado um BPM inicial, um BPM final e um número de faixas, o curador monta um **arco** que chega ao BPM final:
+
+1. cada posição do set recebe um BPM ideal, em uma **rampa reta** do início ao fim;
+2. entre todos os sets possíveis, a **programação dinâmica** escolhe o que fica mais perto da rampa, e assim não gasta as faixas subindo devagar demais;
+3. o BPM nunca cai, e o salto entre faixas é de no máximo 4 BPM;
+4. o **tom** entra como desempate na roda Camelot: um tom incompatível custa o equivalente a 3 BPM de desvio, e um tom desconhecido, 1 (**pesos arbitrários**, ainda sem teste de ouvido);
+5. se não existir uma sequência do tamanho pedido, o set sai **menor** e o programa avisa, em vez de forçar um salto ruim.
+
+**Antes** o curador só ordenava do mais baixo para o mais alto: pedindo 133 a 150 BPM com 12 faixas, o set terminava em 138.
+
+As previsões foram escritas antes de rodar, a partir de uma versão do algoritmo em Python com os BPMs reais da biblioteca:
+
+| Pedido | Pasta | Antes | Depois |
+|---|---|---|---|
+| 133 → 150, 12 faixas | 66 faixas | termina em 138 | 133 → 150, igual à previsão |
+| 133 → 150, 20 faixas | 66 faixas | termina em 139 | 133 → 150, igual à previsão |
+| 133 → 152, 12 faixas | 45 faixas | termina em 140 | 134 → 152, igual ao algoritmo em Python |
+
+Nas três, o BPM nunca cai, nenhum salto passa de 4 e nenhuma faixa se repete.
+
+⚠️ **O que isso não prova:**
+- **Se o set soa bem.** Isso só se avalia ouvindo, e ainda não foi feito.
+- **A harmonia quase não entra:** quase todos os tons estão em branco, então o set decide praticamente só por BPM.
+- **O maior salto fica no fim** (+4 nas três corridas), porque a biblioteca é esparsa no topo (não há faixas entre 147 e 149, nem entre 149 e 151). Pode soar abrupto.
+- **A rampa reta é uma escolha minha.** Sets reais costumam ter platôs e subidas em degraus.
+- O set é tão confiável quanto o BPM que recebe: das 111 faixas, 51 foram conferidas no Rekordbox ou em site.
+
 ## Limitações conhecidas
 
 - A regra que trata o texto antes de "Premiere" como canal também remove artistas legítimos nessa posição. Exemplo real: em `SIAH Premiere bmod`, o `SIAH` faz parte do nome. Por isso essas faixas vão para revisão, e a pessoa corrige.
@@ -167,9 +186,9 @@ Nas 51 faixas conferidas, os acertos passaram de **45 para 49**, sem nenhuma reg
 - **O BPM detectado pode estar errado sem nenhum aviso.** Das 51 faixas conferidas, 2 continuam erradas com a janela atual. Valores errados conhecidos foram corrigidos à mão no CSV.
 - A janela de 110 a 160 BPM é fixa no código (`BpmWindow`) e não foi validada em pasta independente.
 - Os CSVs de BPM são indexados pelo **nome do arquivo**. Dois arquivos com o mesmo nome em pastas diferentes colidem.
-- O **tom (Camelot) ainda vem de um CSV** preenchido à mão. Sem ele, todo set mostra "tom desconhecido".
+- O **tom (Camelot) ainda vem de um CSV** preenchido à mão. Sem ele, o curador decide só por BPM.
 - As decisões da revisão manual **não são salvas** entre execuções. Persistência com SQLite está no roadmap.
-- O curador usa só BPM e tom: não considera energia, gênero nem duração em minutos.
+- O curador não considera energia, gênero nem duração em minutos (só o número de faixas).
 - O avaliador de nomes usa arquivos que também serviram para criar as regras (veja a ressalva acima).
 
 ## Stack
@@ -205,21 +224,21 @@ dotnet run --project CrateAgent.Cli
 - [x] Detecção de duplicatas por hash
 - [x] CI com GitHub Actions
 - [x] Importação de BPM e tom por CSV
-- [x] Curador de sets por BPM e tom (versão inicial)
 - [x] Detector de BPM por código, com salvamento em CSV
 - [x] Medições do detector com referência externa e diagnóstico dos erros
 - [x] Sinalizador de BPM ambíguo (testado, não adotado, revertido)
 - [x] Janela do detector restringida a 110–160 BPM (45 → 49 acertos em 51 faixas)
+- [x] Curador de sets em arco: sobe até o BPM final pedido
 - [x] Executável publicado em Releases (v0.1.0, pré-lançamento)
-- [ ] Testar o executável em um computador sem o .NET
-- [ ] Validar a janela em uma pasta nova, com outros estilos
+- [ ] Avaliar o set de ouvido e ajustar o limite de salto e os pesos de tom
+- [ ] Testar o executável em um computador sem o .NET, e publicar uma versão com a janela e o arco
+- [ ] Validar a janela de BPM em uma pasta nova, com outros estilos
 - [ ] Janela de BPM configurável, para faixas fora de 110–160
-- [ ] Set com destino: um arco de BPM até o valor final pedido
+- [ ] Set por duração em minutos
+- [ ] Pedido de set em linguagem natural (IA interpreta, código monta e valida)
 - [ ] Detecção de tom
 - [ ] Indexar os CSVs pelo caminho relativo, e não pelo nome do arquivo
-- [ ] Set por duração em minutos
 - [ ] Persistência com SQLite
-- [ ] Pedido de set em linguagem natural (IA interpreta, código monta e valida)
 - [ ] Limpeza opcional de duplicatas (com conferência e envio à Lixeira)
 
 ## Licença
